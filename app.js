@@ -48,6 +48,7 @@
     meta: null,
     catMap: new Map(),
     catCache: new Map(),
+    epShardCache: new Map(),
     searchIndex: null,
     watchlist: loadWatchlist(),
     viewMode: localStorage.getItem(VIEWMODE_KEY) || 'grid',
@@ -986,6 +987,96 @@
   }
 
   // ---- Modals ----
+  function shardForTitle(title) {
+    const ch = String(title || '').trim().charAt(0).toLowerCase();
+    return ch >= 'a' && ch <= 'z' ? ch : '0';
+  }
+
+  async function loadShowEpisodes(movie) {
+    const shard = shardForTitle(movie.t);
+    const cacheKey = `${movie.catId}_${shard}`;
+    let shardData = state.epShardCache.get(cacheKey);
+    if (!shardData) {
+      const res = await fetch(`data/eps/${cacheKey}.json`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      shardData = await res.json();
+      state.epShardCache.set(cacheKey, shardData);
+    }
+    return shardData[movie.d] || null;
+  }
+
+  function extractEpLabel(fname) {
+    const m = fname.match(/\bS(\d{1,2})\s*E(\d{1,3})\b/i);
+    if (m) return `S${m[1].padStart(2, '0')}E${m[2].padStart(2, '0')}`;
+    const m2 = fname.match(/\b(?:Ep|Episode|E)[\s._\-]*(\d{1,3})\b/i);
+    if (m2) return `E${m2[1].padStart(2, '0')}`;
+    return '';
+  }
+
+  function renderSeasonEpisodesPanel(movie, epMap, activeSeason) {
+    const seasonNames = Object.keys(epMap || {});
+    if (!seasonNames.length) {
+      return '<p class="ep-empty">No episode list indexed yet — use the folder link below.</p>';
+    }
+    const current = seasonNames.includes(activeSeason) ? activeSeason : seasonNames[0];
+    const eps = epMap[current] || [];
+    const showBase = buildFullUrl(movie.host, movie.base, movie.d);
+    const allUrls = eps.map(([rel]) => `${showBase}${rel}`).join('\n');
+    const seasonFolderObj = (movie.s || []).find(([n]) => n === current);
+    const seasonFolderUrl = seasonFolderObj
+      ? buildFullUrl(movie.host, movie.base, seasonFolderObj[1])
+      : `${showBase}${encodeURIComponent(current)}/`;
+
+    const tabsHtml = `
+      <div class="season-tabs" role="tablist" aria-label="Seasons">
+        ${seasonNames.map((sname) => `
+          <button type="button" role="tab" aria-selected="${sname === current}" class="season-tab ${sname === current ? 'active' : ''}" data-season-tab="${esc(sname)}">
+            ${esc(sname)} <span class="season-tab-cnt">${(epMap[sname] || []).length}</span>
+          </button>
+        `).join('')}
+      </div>
+    `;
+
+    const totalBytes = eps.reduce((sum, [, sz]) => sum + (Number(sz) || 0), 0);
+
+    const headerHtml = `
+      <div class="season-ep-toolbar">
+        <div class="season-ep-meta">
+          <strong>${esc(current)}</strong> • ${eps.length} ${eps.length === 1 ? 'episode' : 'episodes'} (${esc(formatBytes(totalBytes))})
+        </div>
+        <div class="file-buttons">
+          <button type="button" class="btn-act btn-copy" data-action="copy" data-url="${esc(allUrls)}" title="Copy every episode link in this season (one per line) for IDM">${ICONS.copy} Copy All Links</button>
+          <a class="btn-act btn-copy" href="${esc(seasonFolderUrl)}" target="_blank" rel="noopener">${ICONS.external} Folder</a>
+        </div>
+      </div>
+    `;
+
+    const listHtml = eps.map(([rel, size], idx) => {
+      const fullUrl = `${showBase}${rel}`;
+      const fname = fileNameFromPath(rel);
+      const epTag = extractEpLabel(fname) || `E${String(idx + 1).padStart(2, '0')}`;
+      const vlcUrl = `vlc://${fullUrl}`;
+      return `
+        <div class="ep-row">
+          <div class="ep-row-left">
+            <span class="ep-badge">${esc(epTag)}</span>
+            <div class="ep-info">
+              <div class="ep-fname" title="${esc(fname)}">${esc(fname)}</div>
+              <div class="ep-size">${esc(formatBytes(size))}</div>
+            </div>
+          </div>
+          <div class="ep-row-actions">
+            <a class="btn-act btn-dl" href="${esc(fullUrl)}" download target="_blank" rel="noopener" title="Download episode">${ICONS.download} Download</a>
+            <button type="button" class="btn-act btn-copy" data-action="copy" data-url="${esc(fullUrl)}" title="Copy episode link">${ICONS.copy} Copy</button>
+            <a class="btn-act btn-copy ep-vlc-btn" href="${esc(vlcUrl)}" title="Open in VLC">${ICONS.play}</a>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    return `${tabsHtml}${headerHtml}<div class="ep-list">${listHtml}</div>`;
+  }
+
   function openMovieModal(movie) {
     if (!movie) return;
     const modal = document.getElementById('movie-modal');
@@ -995,7 +1086,7 @@
     const isSeries = movie.k === 's';
     const seasons = movie.s || [];
 
-    const seasonsHtml = isSeries && seasons.length ? `
+    const seriesFallbackHtml = isSeries && seasons.length ? `
       <div class="modal-files">
         <div class="modal-files-title">Seasons (${seasons.length})</div>
         ${seasons.map(([sname, rel]) => {
@@ -1005,7 +1096,7 @@
               <div class="file-meta-row">
                 <span class="file-name">${esc(sname)}</span>
                 <div class="file-buttons">
-                  <a class="btn-act btn-dl" href="${esc(sUrl)}" target="_blank" rel="noopener">${ICONS.external} Open Episodes</a>
+                  <a class="btn-act btn-dl" href="${esc(sUrl)}" target="_blank" rel="noopener">${ICONS.external} Open Folder</a>
                   <button type="button" class="btn-act btn-copy" data-action="copy" data-url="${esc(sUrl)}">${ICONS.copy} Copy Path</button>
                 </div>
               </div>
@@ -1037,7 +1128,7 @@
     body.innerHTML = `
       <div class="movie-modal-grid">
         <div class="modal-poster">${renderPosterHtml(movie)}</div>
-        <div>
+        <div class="modal-main-col">
           <div class="modal-title-row">
             <h2 id="modal-title">${esc(movie.t)}</h2>
             ${movie.n && movie.n !== movie.t ? `<div class="modal-raw-name">${esc(movie.n)}</div>` : ''}
@@ -1051,17 +1142,19 @@
             ${movie.ts ? `<span class="modal-tag">Added ${esc(formatDate(movie.ts))}</span>` : ''}
           </div>
 
-          ${seasonsHtml}
-
-          ${(movie.f || []).length || !isSeries ? `
-          <div class="modal-files">
-            <div class="modal-files-title">Video Files (${(movie.f || []).length})</div>
-            ${filesHtml || '<p style="color:var(--text-muted)">No video files found.</p>'}
-          </div>
-          ` : ''}
+          ${isSeries ? `
+            <div id="series-episodes-root" class="series-episodes-root">
+              <div class="ep-loading"><div class="spinner spinner-sm"></div> Loading seasons &amp; episodes…</div>
+            </div>
+          ` : `
+            <div class="modal-files">
+              <div class="modal-files-title">Video Files (${(movie.f || []).length})</div>
+              ${filesHtml || '<p style="color:var(--text-muted)">No video files found.</p>'}
+            </div>
+          `}
 
           <div class="modal-extra-actions">
-            <button type="button" class="btn-act btn-copy" data-action="copy" data-url="${esc(folderUrl)}">${ICONS.folder} Copy Folder Path</button>
+            <button type="button" class="btn-act btn-copy" data-action="copy" data-url="${esc(folderUrl)}">${ICONS.folder} Copy Show Path</button>
             <a class="btn-act btn-copy" href="${esc(folderUrl)}" target="_blank" rel="noopener">${ICONS.external} Open Folder</a>
             <button type="button" class="btn-act btn-copy" id="modal-save-btn" data-key="${esc(movieKey(movie))}">
               ${saved ? ICONS.bookmarkFilled : ICONS.bookmark} ${saved ? 'Saved' : 'Save'}
@@ -1073,6 +1166,31 @@
 
     modal.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
+
+    if (isSeries) {
+      const epRoot = document.getElementById('series-episodes-root');
+      const renderInto = (epMap, selectedSeason) => {
+        if (!epRoot || !document.body.contains(epRoot)) return;
+        epRoot.innerHTML = renderSeasonEpisodesPanel(movie, epMap, selectedSeason);
+        epRoot.querySelectorAll('[data-season-tab]').forEach((tab) => {
+          tab.addEventListener('click', () => {
+            renderInto(epMap, tab.getAttribute('data-season-tab'));
+          });
+        });
+      };
+
+      loadShowEpisodes(movie)
+        .then((epMap) => {
+          if (epMap && Object.keys(epMap).length) {
+            renderInto(epMap, Object.keys(epMap)[0]);
+          } else if (epRoot) {
+            epRoot.innerHTML = seriesFallbackHtml || '<p class="ep-empty">No episodes found for this show.</p>';
+          }
+        })
+        .catch(() => {
+          if (epRoot) epRoot.innerHTML = seriesFallbackHtml || '<p class="ep-empty">Could not load episode list.</p>';
+        });
+    }
 
     document.getElementById('modal-save-btn')?.addEventListener('click', (e) => {
       const nowSaved = toggleSave(movie);
