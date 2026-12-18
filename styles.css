@@ -841,7 +841,7 @@ code {
 /* Movie Cards Grid */
 .movie-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(218px, 1fr));
   gap: 18px;
 }
 
@@ -1062,8 +1062,8 @@ code {
 }
 
 .btn-act {
-  height: 33px;
-  padding: 0 7px;
+  height: 34px;
+  padding: 0 8px;
   min-width: 0;
   border-radius: 8px;
   font-size: 0.74rem;
@@ -1076,8 +1076,12 @@ code {
   gap: 4px;
   transition: all 0.14s;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.btn-act svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
 }
 
 .btn-dl {
@@ -1540,7 +1544,18 @@ code {
   }
   .movie-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
+    gap: 10px;
+  }
+  .movie-body {
+    padding: 9px;
+  }
+  .movie-actions {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+  .btn-act {
+    height: 32px;
+    font-size: 0.76rem;
   }
   .movie-modal-grid {
     grid-template-columns: 1fr;
