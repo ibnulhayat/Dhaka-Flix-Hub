@@ -24,6 +24,8 @@
     external: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3"/></svg>',
     play: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>',
     folder: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>',
+    tv: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="15" rx="2" ry="2"/><polyline points="17 2 12 7 7 2"/></svg>',
+    heart: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>',
   };
 
   const FALLBACK_PALETTES = [
@@ -184,6 +186,8 @@
         p: movie.p || '',
         q: movie.q || [],
         f: movie.f || [],
+        s: movie.s || [],
+        k: movie.k || '',
         ts: movie.ts || 0,
         n: movie.n || '',
       });
@@ -248,7 +252,7 @@
     state.catMap = new Map(data.categories.map((c) => [c.id, c]));
     const footerStats = document.getElementById('footer-stats');
     if (footerStats) {
-      footerStats.textContent = `${data.totalMovies.toLocaleString()} movies • Updated ${data.generatedAt}`;
+      footerStats.textContent = `${data.totalMovies.toLocaleString()} movies & series • Updated ${data.generatedAt}`;
     }
   }
 
@@ -350,16 +354,23 @@
   function renderMovieCard(m) {
     const key = registerMovie(m);
     const quality = getQualityBadge(m.q);
-    const sizeStr = formatBytes(primarySize(m));
+    const isSeries = m.k === 's';
+    const seasonCount = (m.s || []).length;
+    const sizeStr = isSeries
+      ? (seasonCount ? `${seasonCount} ${seasonCount === 1 ? 'Season' : 'Seasons'}` : 'Series')
+      : formatBytes(primarySize(m));
     const fileCount = (m.f || []).length;
-    const primaryUrl = fileCount ? buildFullUrl(m.host, m.base, m.f[0][0]) : '';
+    const folderUrl = buildFullUrl(m.host, m.base, m.d);
+    const primaryUrl = isSeries ? folderUrl : (fileCount ? buildFullUrl(m.host, m.base, m.f[0][0]) : folderUrl);
     const saved = isSaved(key);
     const audioTag = (m.q || []).find((t) => /Audio|Dub/.test(t)) || '';
     const tooltip = m.n || m.t;
 
-    const dlBtn = fileCount > 1
-      ? `<button type="button" class="btn-act btn-dl" data-action="details" data-key="${esc(key)}" title="Choose from ${fileCount} video files">${ICONS.download} Files (${fileCount})</button>`
-      : `<a class="btn-act btn-dl" href="${esc(primaryUrl)}" download target="_blank" rel="noopener" title="Download movie">${ICONS.download} Download</a>`;
+    const dlBtn = isSeries
+      ? `<button type="button" class="btn-act btn-dl" data-action="details" data-key="${esc(key)}" title="Browse ${seasonCount || ''} seasons &amp; episodes">${ICONS.folder} Seasons</button>`
+      : (fileCount > 1
+        ? `<button type="button" class="btn-act btn-dl" data-action="details" data-key="${esc(key)}" title="Choose from ${fileCount} video files">${ICONS.download} Files (${fileCount})</button>`
+        : `<a class="btn-act btn-dl" href="${esc(primaryUrl)}" download target="_blank" rel="noopener" title="Download movie">${ICONS.download} Download</a>`);
 
     return `
       <article class="movie-card">
@@ -367,10 +378,10 @@
           ${renderPosterHtml(m)}
           <div class="poster-badges-top">
             ${quality ? `<span class="badge badge-quality">${esc(quality)}</span>` : '<span></span>'}
-            <span class="badge badge-size">${esc(sizeStr)}</span>
+            <span class="badge ${isSeries ? 'badge-series' : 'badge-size'}">${esc(sizeStr)}</span>
           </div>
-          ${fileCount > 1 ? `<span class="badge badge-multi">${fileCount} files</span>` : ''}
-          <button type="button" class="bookmark-btn ${saved ? 'saved' : ''}" data-action="save" data-key="${esc(key)}" title="${saved ? 'Remove from Saved' : 'Save to Watchlist'}" aria-label="Save movie">
+          ${!isSeries && fileCount > 1 ? `<span class="badge badge-multi">${fileCount} files</span>` : ''}
+          <button type="button" class="bookmark-btn ${saved ? 'saved' : ''}" data-action="save" data-key="${esc(key)}" title="${saved ? 'Remove from Saved' : 'Save to Watchlist'}" aria-label="Save title">
             ${saved ? ICONS.bookmarkFilled : ICONS.bookmark}
           </button>
         </div>
@@ -393,13 +404,20 @@
   function renderMovieRow(m) {
     const key = registerMovie(m);
     const quality = getQualityBadge(m.q);
-    const sizeStr = formatBytes(primarySize(m));
+    const isSeries = m.k === 's';
+    const seasonCount = (m.s || []).length;
+    const sizeStr = isSeries
+      ? (seasonCount ? `${seasonCount} ${seasonCount === 1 ? 'Season' : 'Seasons'}` : 'Series')
+      : formatBytes(primarySize(m));
     const fileCount = (m.f || []).length;
-    const primaryUrl = fileCount ? buildFullUrl(m.host, m.base, m.f[0][0]) : '';
+    const folderUrl = buildFullUrl(m.host, m.base, m.d);
+    const primaryUrl = isSeries ? folderUrl : (fileCount ? buildFullUrl(m.host, m.base, m.f[0][0]) : folderUrl);
     const saved = isSaved(key);
-    const dlBtn = fileCount > 1
-      ? `<button type="button" class="btn-act btn-dl" data-action="details" data-key="${esc(key)}">${ICONS.download} Files (${fileCount})</button>`
-      : `<a class="btn-act btn-dl" href="${esc(primaryUrl)}" download target="_blank" rel="noopener">${ICONS.download} Download</a>`;
+    const dlBtn = isSeries
+      ? `<button type="button" class="btn-act btn-dl" data-action="details" data-key="${esc(key)}">${ICONS.folder} ${seasonCount ? `Seasons (${seasonCount})` : 'Open'}</button>`
+      : (fileCount > 1
+        ? `<button type="button" class="btn-act btn-dl" data-action="details" data-key="${esc(key)}">${ICONS.download} Files (${fileCount})</button>`
+        : `<a class="btn-act btn-dl" href="${esc(primaryUrl)}" download target="_blank" rel="noopener">${ICONS.download} Download</a>`);
 
     return `
       <article class="movie-row">
@@ -608,7 +626,10 @@
       });
     });
 
-    const catCards = meta.categories.map((c) => `
+    const movieCats = meta.categories.filter((c) => c.kind !== 'series');
+    const seriesCats = meta.categories.filter((c) => c.kind === 'series');
+
+    const renderCatCard = (c) => `
       <a href="#/category/${encodeURIComponent(c.id)}" class="cat-card" style="--cat-accent:${c.accent}">
         <div class="cat-card-top">
           <div class="cat-icon">${ICONS[c.icon] || ICONS.film}</div>
@@ -617,27 +638,29 @@
         <h3>${esc(c.name)}</h3>
         <p class="cat-desc">${esc(c.description)}</p>
         <div class="cat-meta">
-          <span class="cat-count">${c.count.toLocaleString()} movies</span>
+          <span class="cat-count">${c.count.toLocaleString()} ${c.kind === 'series' ? 'series' : 'movies'}</span>
           <span>${esc(c.yearSpan || `${c.groups.length} groups`)}</span>
         </div>
       </a>
-    `).join('');
+    `;
 
+    const movieCatCards = movieCats.map(renderCatCard).join('');
+    const seriesCatCards = seriesCats.map(renderCatCard).join('');
     const recentCards = (meta.recent || []).slice(0, 18).map((m) => renderMovieCard(m)).join('');
 
     app.innerHTML = `
       <section class="hero">
-        <div class="hero-eyebrow">${ICONS.play} Local ISP Movie Hub</div>
+        <div class="hero-eyebrow">${ICONS.play} Local ISP Movie &amp; Series Hub</div>
         <h1>Browse <span>DhakaFlix</span> with posters, years &amp; one-click links.</h1>
-        <p>No more digging through messy folders. Pick English Movies, Hindi Movies, South Indian, Bangla &amp; more — jump straight to any year, preview posters, download directly, or copy the link for IDM &amp; VLC.</p>
+        <p>No more digging through messy folders. Pick English Movies, Hindi Movies, South Indian, Bangla, TV Series, K-Drama or Anime — jump straight to any year, preview posters, download directly, or copy the link for IDM &amp; VLC.</p>
         <form id="hero-search-form" class="hero-search">
-          <input id="hero-search-input" type="search" placeholder="Search any movie name or year (e.g., Interstellar, 2026)..." autocomplete="off" />
+          <input id="hero-search-input" type="search" placeholder="Search any movie, TV series, K-Drama, anime or year..." autocomplete="off" />
           <button type="submit" class="btn-primary">Search</button>
         </form>
         <div class="hero-stats">
           <div class="stat-item">
             <span class="stat-value">${meta.totalMovies.toLocaleString()}</span>
-            <span class="stat-label">Movies Indexed</span>
+            <span class="stat-label">Movies &amp; Series</span>
           </div>
           <div class="stat-item">
             <span class="stat-value">${meta.categories.length}</span>
@@ -654,21 +677,33 @@
         </div>
       </section>
 
+      ${seriesCats.length ? `
       <section class="section">
         <div class="section-header">
           <div>
-            <h2>Browse by Category</h2>
-            <p class="section-subtitle">Choose a category to explore year-wise collections</p>
+            <h2>TV, K-Drama &amp; Anime Series</h2>
+            <p class="section-subtitle">Browse seasons with posters, direct folder links &amp; copy path</p>
           </div>
         </div>
-        <div class="category-grid">${catCards}</div>
+        <div class="category-grid">${seriesCatCards}</div>
+      </section>
+      ` : ''}
+
+      <section class="section">
+        <div class="section-header">
+          <div>
+            <h2>Movie Categories</h2>
+            <p class="section-subtitle">Choose a category to explore year-wise movie collections</p>
+          </div>
+        </div>
+        <div class="category-grid">${movieCatCards}</div>
       </section>
 
       <section class="section">
         <div class="section-header">
           <div>
             <h2>Recently Added</h2>
-            <p class="section-subtitle">Latest uploads detected across your ISP movie servers</p>
+            <p class="section-subtitle">Latest uploads detected across your ISP movie &amp; series servers</p>
           </div>
         </div>
         <div class="movie-grid">${recentCards}</div>
@@ -714,7 +749,7 @@
       <div class="page-header">
         <div>
           <h1 class="page-title">${esc(cat.name)}</h1>
-          <p class="page-meta">${cat.count.toLocaleString()} movies across ${cat.groups.length} ${isLang ? 'languages' : 'years & collections'}</p>
+          <p class="page-meta">${cat.count.toLocaleString()} ${cat.kind === 'series' ? 'series' : 'movies'} across ${cat.groups.length} ${isLang ? 'languages' : 'years & collections'}</p>
         </div>
         <div class="page-actions">
           <a href="#/category/${encodeURIComponent(cat.id)}/__all__" class="btn-outline">Browse All (${cat.count.toLocaleString()})</a>
@@ -780,7 +815,7 @@
         <div class="page-header">
           <div>
             <h1 class="page-title">${esc(cat.name)} <span style="color:var(--accent)">${esc(displayGroup)}</span></h1>
-            <p class="page-meta">${list.length.toLocaleString()} ${list.length === 1 ? 'movie' : 'movies'} available with direct download &amp; copy path</p>
+            <p class="page-meta">${list.length.toLocaleString()} ${cat.kind === 'series' ? 'series' : (list.length === 1 ? 'movie' : 'movies')} available with direct links &amp; copy path</p>
           </div>
           <div class="page-actions">
             <a href="#/category/${encodeURIComponent(cat.id)}" class="btn-outline">All ${cat.mode === 'subcats' ? 'Languages' : 'Years'}</a>
@@ -897,7 +932,7 @@
         <div class="page-header">
           <div>
             <h1 class="page-title">Search Results</h1>
-            <p class="page-meta">${filteredMatches.length.toLocaleString()} ${filteredMatches.length === 1 ? 'movie' : 'movies'} matched "${esc(q)}"${filteredMatches.length > 120 ? ' (showing top 120)' : ''}</p>
+            <p class="page-meta">${filteredMatches.length.toLocaleString()} ${filteredMatches.length === 1 ? 'title' : 'titles'} matched "${esc(q)}"${filteredMatches.length > 120 ? ' (showing top 120)' : ''}</p>
           </div>
         </div>
         ${matches.length ? `<div class="year-pills">${catPills}</div>` : ''}
@@ -957,6 +992,28 @@
     const body = document.getElementById('movie-modal-body');
     const folderUrl = buildFullUrl(movie.host, movie.base, movie.d);
     const saved = isSaved(movieKey(movie));
+    const isSeries = movie.k === 's';
+    const seasons = movie.s || [];
+
+    const seasonsHtml = isSeries && seasons.length ? `
+      <div class="modal-files">
+        <div class="modal-files-title">Seasons (${seasons.length})</div>
+        ${seasons.map(([sname, rel]) => {
+          const sUrl = buildFullUrl(movie.host, movie.base, rel);
+          return `
+            <div class="file-item">
+              <div class="file-meta-row">
+                <span class="file-name">${esc(sname)}</span>
+                <div class="file-buttons">
+                  <a class="btn-act btn-dl" href="${esc(sUrl)}" target="_blank" rel="noopener">${ICONS.external} Open Episodes</a>
+                  <button type="button" class="btn-act btn-copy" data-action="copy" data-url="${esc(sUrl)}">${ICONS.copy} Copy Path</button>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    ` : '';
 
     const filesHtml = (movie.f || []).map(([rel, size]) => {
       const fullUrl = buildFullUrl(movie.host, movie.base, rel);
@@ -986,6 +1043,7 @@
             ${movie.n && movie.n !== movie.t ? `<div class="modal-raw-name">${esc(movie.n)}</div>` : ''}
           </div>
           <div class="modal-tags">
+            ${isSeries ? `<span class="modal-tag accent">TV Series</span>` : ''}
             ${movie.r ? `<span class="modal-tag accent">IMDb #${movie.r}</span>` : ''}
             ${movie.y ? `<span class="modal-tag accent">${esc(movie.y)}</span>` : ''}
             ${movie.catName ? `<span class="modal-tag">${esc(movie.catName)}</span>` : ''}
@@ -993,10 +1051,14 @@
             ${movie.ts ? `<span class="modal-tag">Added ${esc(formatDate(movie.ts))}</span>` : ''}
           </div>
 
+          ${seasonsHtml}
+
+          ${(movie.f || []).length || !isSeries ? `
           <div class="modal-files">
             <div class="modal-files-title">Video Files (${(movie.f || []).length})</div>
             ${filesHtml || '<p style="color:var(--text-muted)">No video files found.</p>'}
           </div>
+          ` : ''}
 
           <div class="modal-extra-actions">
             <button type="button" class="btn-act btn-copy" data-action="copy" data-url="${esc(folderUrl)}">${ICONS.folder} Copy Folder Path</button>

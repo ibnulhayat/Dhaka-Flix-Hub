@@ -1,7 +1,7 @@
 # DhakaFlix Hub
 
 A fast, poster-rich web browser for your local ISP movie server (`http://172.16.50.4/`).
-Browse **33,000+ movies** by category and year (**English Movies**, **Hindi Movies**, **South Indian Movies**, **South Hindi Dubbed**, **Kolkata Bangla Movies**, **Animation**, **Foreign Language**, **IMDb Top-250**, **3D Movies**) with real posters, instant global search, **Download**, and **Copy Path** buttons.
+Browse **38,000+ movies & TV series** by category and year (**English Movies**, **Hindi Movies**, **South Indian Movies**, **South Hindi Dubbed**, **Kolkata Bangla Movies**, **Animation**, **Foreign Language**, **IMDb Top-250**, **3D Movies**, **TV & WEB Series**, **Korean TV & WEB Series**, and **Anime & Cartoon Series**) with real posters, instant global search, **Download**, **Seasons**, and **Copy Path** buttons.
 
 ---
 

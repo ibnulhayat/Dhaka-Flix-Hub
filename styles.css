@@ -968,6 +968,11 @@ code {
   border: 1px solid rgba(255, 255, 255, 0.14);
 }
 
+.badge-series {
+  background: rgba(244, 63, 94, 0.9);
+  color: #fff;
+}
+
 .badge-multi {
   position: absolute;
   bottom: 8px;
@@ -1058,18 +1063,21 @@ code {
 
 .btn-act {
   height: 33px;
-  padding: 0 8px;
+  padding: 0 7px;
+  min-width: 0;
   border-radius: 8px;
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   font-weight: 700;
   border: 1px solid transparent;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   transition: all 0.14s;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .btn-dl {
@@ -1505,7 +1513,7 @@ code {
 }
 
 /* Responsive */
-@media (max-width: 960px) {
+@media (max-width: 1120px) {
   .nav-links {
     display: none;
   }

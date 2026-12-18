@@ -149,6 +149,42 @@ CATEGORIES = [
         "accent": "#6366f1",
         "icon": "glasses",
     },
+    {
+        "id": "tv-series",
+        "name": "TV & WEB Series",
+        "shortName": "TV Series",
+        "description": "English, Hindi & global TV / web series by year",
+        "host": "http://172.16.50.12",
+        "path": "/DHAKA-FLIX-12/TV-WEB-Series/",
+        "mode": "series-buckets",
+        "kind": "series",
+        "accent": "#f43f5e",
+        "icon": "tv",
+    },
+    {
+        "id": "korean-series",
+        "name": "Korean TV & WEB Series",
+        "shortName": "K-Drama",
+        "description": "K-Dramas & Korean web series with posters",
+        "host": "http://172.16.50.14",
+        "path": "/DHAKA-FLIX-14/KOREAN%20TV%20%26%20WEB%20Series/",
+        "mode": "series-flat",
+        "kind": "series",
+        "accent": "#ec4899",
+        "icon": "heart",
+    },
+    {
+        "id": "anime-series",
+        "name": "Anime & Cartoon Series",
+        "shortName": "Anime",
+        "description": "Anime & animated TV series organized by year",
+        "host": "http://172.16.50.10",
+        "path": "/DHAKA-FLIX-10/Anime%20%26%20Cartoon%20TV%20Series/",
+        "mode": "series-buckets",
+        "kind": "series",
+        "accent": "#8b5cf6",
+        "icon": "sparkles",
+    },
 ]
 
 SKIP_SUBNAMES = {"readme.txt", "thumbs.db", "desktop.ini"}
@@ -208,7 +244,7 @@ def clean_title_and_meta(raw_name: str, fallback_year: str = "") -> dict[str, An
         rank = int(rm.group(1))
         name = rm.group(2).strip()
 
-    # Extract year
+    # Strip "(TV Series ...)" / "(TV Mini Series ...)" from display title cleanly
     year_match = re.search(r"[\(\[]?(19\d{2}|20\d{2})[\)\]]?", name)
     year = year_match.group(1) if year_match else (fallback_year if re.match(r"^\d{4}$", fallback_year) else "")
 
@@ -241,10 +277,13 @@ def clean_title_and_meta(raw_name: str, fallback_year: str = "") -> dict[str, An
     elif re.search(r"\b(HEVC|x265)\b", raw_name, re.I):
         tags.append("x265")
 
-    # Clean display title: cut everything starting from year tag or release marker
+    # Clean display title: cut everything starting from (TV Series / year tag / release marker
     title = name
+    cut_tv = re.search(r"\s*\(TV\s+(?:Mini\s+)?(?:Series|Cartoon|Show|Special)\b", title, re.I)
     cut = re.search(r"\s*[\(\[]?(19\d{2}|20\d{2})[\)\]]?", title)
-    if cut and cut.start() > 1:
+    if cut_tv and cut_tv.start() > 1:
+        title = title[: cut_tv.start()]
+    elif cut and cut.start() > 1:
         title = title[: cut.start()]
     else:
         cut2 = re.search(
@@ -412,6 +451,95 @@ def group_movies_from_items(
     return movies
 
 
+def group_series_from_items(
+    items: list[dict[str, Any]],
+    root_path: str,
+    base_prefix: str,
+) -> list[dict[str, Any]]:
+    """
+    Given h5ai what=2 items for a TV/Anime/K-Drama folder, extract each show with:
+      - clean title, year, quality/audio tags, poster, folder path, latest timestamp
+      - list of season subfolders (relative paths from base_prefix)
+    """
+    inside = [
+        it for it in items
+        if it.get("href", "").startswith(root_path) and it["href"] != root_path
+    ]
+    show_dirs: dict[str, dict[str, Any]] = {}
+    root_len = len(root_path)
+
+    for it in inside:
+        href = it["href"]
+        rel = href[root_len:]
+        if not rel:
+            continue
+        parts = [p for p in rel.split("/") if p]
+        if len(parts) == 1 and href.endswith("/"):
+            rec = show_dirs.setdefault(href, {"time": 0, "images": [], "seasons": [], "loose_videos": []})
+            rec["time"] = max(rec["time"], int(it.get("time") or 0))
+        elif len(parts) >= 2:
+            parent_href = root_path + parts[0] + "/"
+            rec = show_dirs.setdefault(parent_href, {"time": 0, "images": [], "seasons": [], "loose_videos": []})
+            rec["time"] = max(rec["time"], int(it.get("time") or 0))
+            if len(parts) == 2:
+                if href.endswith("/"):
+                    rec["seasons"].append((last_segment(href), href))
+                else:
+                    fname = last_segment(href)
+                    if fname.lower() not in SKIP_SUBNAMES:
+                        ext = os.path.splitext(fname)[1].lower()
+                        if ext in IMAGE_EXTS:
+                            rec["images"].append(it)
+                        elif ext in VIDEO_EXTS:
+                            rec["loose_videos"].append(it)
+
+    def rel_path(h: str) -> str:
+        return h[len(base_prefix):] if h.startswith(base_prefix) else h
+
+    series_list: list[dict[str, Any]] = []
+    for s_href, info in sorted(show_dirs.items(), key=lambda kv: kv[0].lower()):
+        folder_name = last_segment(s_href)
+        if folder_name.lower() in SKIP_SUBNAMES:
+            continue
+        # Must have either season subfolders or video files
+        if not info["seasons"] and not info["loose_videos"]:
+            continue
+
+        parsed = clean_title_and_meta(folder_name)
+        poster_href = pick_best_poster(info["images"])
+        year = parsed["year"] or "Other"
+
+        seasons_sorted = sorted(
+            info["seasons"],
+            key=lambda pair: (
+                int(re.search(r"\d+", pair[0]).group(0)) if re.search(r"\d+", pair[0]) else 999,
+                pair[0].lower(),
+            ),
+        )
+
+        entry: dict[str, Any] = {
+            "t": parsed["title"],
+            "y": parsed["year"],
+            "g": year,
+            "d": rel_path(s_href),
+            "ts": int(info["time"] // 1000),
+            "s": [[sname, rel_path(sh)] for sname, sh in seasons_sorted],
+            "k": "s",  # series marker
+        }
+        if poster_href:
+            entry["p"] = rel_path(poster_href)
+        if parsed["tags"]:
+            entry["q"] = parsed["tags"]
+        if info["loose_videos"]:
+            vids = sorted(info["loose_videos"], key=lambda v: last_segment(v["href"]).lower())
+            entry["f"] = [[rel_path(v["href"]), int(v.get("size") or 0)] for v in vids[:24]]
+        if folder_name != parsed["title"]:
+            entry["n"] = folder_name
+        series_list.append(entry)
+
+    return series_list
+
+
 def crawl_collection_subdir(host: str, sub_href: str, group_label: str, base_prefix: str, cat_id: str) -> list[dict[str, Any]]:
     """Fetch a nested collection folder (e.g. MCU, 007, Satyajit Ray) using what=2."""
     items = h5ai_get(host, sub_href, what=2)
@@ -496,6 +624,33 @@ def crawl_category(cat: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, 
         movies.extend(all_found)
         print(f"  flat indexed: {len(all_found)} movies across {len(group_counts)} years")
 
+    elif mode == "series-buckets":
+        top_items = h5ai_get(host, path, what=1)
+        buckets = [
+            it["href"]
+            for it in top_items
+            if it["href"].startswith(path) and it["href"] != path and it["href"].endswith("/")
+        ]
+        for idx, b_href in enumerate(buckets, 1):
+            b_label = last_segment(b_href)
+            try:
+                items = h5ai_get(host, b_href, what=2)
+                found = group_series_from_items(items, b_href, path)
+                movies.extend(found)
+                for m in found:
+                    group_counts[m["g"]] = group_counts.get(m["g"], 0) + 1
+                print(f"  ({idx}/{len(buckets)}) {b_label}: {len(found)} series")
+            except Exception as exc:
+                print(f"  WARN {b_label}: {exc}")
+
+    elif mode == "series-flat":
+        items = h5ai_get(host, path, what=2)
+        found = group_series_from_items(items, path, path)
+        movies.extend(found)
+        for m in found:
+            group_counts[m["g"]] = group_counts.get(m["g"], 0) + 1
+        print(f"  series flat indexed: {len(found)} series across {len(group_counts)} years")
+
     elif mode == "subcats":
         top_items = h5ai_get(host, path, what=1)
         subfolders = [
@@ -537,6 +692,7 @@ def crawl_category(cat: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, 
         "host": host,
         "base": path,
         "mode": mode,
+        "kind": cat.get("kind", "movie"),
         "accent": cat["accent"],
         "icon": cat["icon"],
         "count": len(movies),
@@ -564,6 +720,7 @@ def main() -> None:
         cat_file = OUTPUT_DIR / f"{cat['id']}.json"
         payload = {
             "id": cat["id"],
+            "kind": cat.get("kind", "movie"),
             "host": cat["host"],
             "base": cat["path"],
             "movies": movies,
@@ -575,7 +732,7 @@ def main() -> None:
             tags_str = " ".join(m.get("q", []))
             search_entries.append([m["t"], m.get("y", ""), cat["id"], m["g"], idx, tags_str])
 
-        # Collect recent candidates
+        # Collect recent candidates (movies only for the movie recent strip, or both — let's include series too!)
         for idx, m in enumerate(movies):
             if m.get("ts", 0) > 0:
                 all_recent.append({
@@ -607,7 +764,9 @@ def main() -> None:
             "d": item["d"],
             "p": item.get("p", ""),
             "q": item.get("q", []),
-            "f": item["f"],
+            "f": item.get("f", []),
+            "s": item.get("s", []),
+            "k": item.get("k", ""),
             "ts": item["ts"],
             "n": item.get("n", ""),
         })
